@@ -104,8 +104,7 @@ export async function logoutUser() {
 /**
  * Fetch authenticated user profile
  */
-export async function fetchCurrentUser() {
-  const token = authStorage.getToken();
+export async function fetchCurrentUser(token = authStorage.getToken()) {
   if (!token) return null;
 
   try {
@@ -118,13 +117,15 @@ export async function fetchCurrentUser() {
     });
 
     if (!response.ok) {
-      authStorage.clear();
+      // A slower response for a previous session must not clear newer credentials.
+      if (authStorage.getToken() === token) authStorage.clear();
       return null;
     }
 
     const data = await response.json();
     if (data.user) {
-      authStorage.setUser(data.user);
+      // Only persist the profile if this response still belongs to the active token.
+      if (authStorage.getToken() === token) authStorage.setUser(data.user);
       return data.user;
     }
     return null;

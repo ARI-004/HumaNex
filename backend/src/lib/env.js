@@ -14,4 +14,7 @@ export const ENV = {
   DB_NAME: process.env.MYSQL_DATABASE || process.env.DB_NAME || "humanex_db",
   DB_PORT: Number(process.env.MYSQL_PORT || process.env.DB_PORT || 3306),
   DB_SSL: process.env.MYSQL_SSL || process.env.DB_SSL || "false",
+  STREAM_API_KEY: process.env.STREAM_API_KEY,
+  STREAM_API_SECRET: process.env.STREAM_API_SECRET,
+  STREAM_CALL_TYPE: process.env.STREAM_CALL_TYPE || "humanex_consultation",
 };
