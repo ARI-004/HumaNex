@@ -1,250 +1,295 @@
-import logoImg from "../assets/logo.jpg";
-import React, { useState, useEffect, useMemo, useRef } from "react";
-import {
-  AreaChart, Area, LineChart, Line, ResponsiveContainer, XAxis, YAxis, Tooltip,
-} from "recharts";
-import {
-  Heart, Droplet, Thermometer, Activity, Bell, Pill, MessageSquare, Users, User,
-  Search, ChevronRight, Send, AlertTriangle, CheckCircle2, Stethoscope,
-  Video, ShoppingBag, ClipboardList, TrendingUp, Home, Settings, LogOut,
-  Sparkles, FileText, Building2, UserPlus,
-  Calendar, CalendarDays, Wrench, Package, Truck, MapPin, BarChart3, Filter, PlusCircle,
-  ChevronDown, Boxes, AlertCircle, Clock, Circle, RefreshCw, ShieldCheck,
-  ToggleLeft, ToggleRight, Check, X, ArrowLeft, Mic, MicOff, CameraOff,
-  PhoneOff, Mail, Phone, Pencil, Trash2, Lock, ClipboardCheck, Eye,
-} from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, CheckCircle2, Clock, RefreshCw, Video } from "lucide-react";
+import { fetchAppointments, setAppointmentStatus } from "../api/appointments";
+import { endVideoCall, joinVideoCall, startVideoCall, waitForVideoCallActive } from "../api/video.js";
+import { useVideoCallStatuses } from "../hooks/useVideoCallStatuses.js";
+import { AppFooterBar, Avatar, Badge, btn, C, serif, sans, withIcon } from "../components/Shared";
 
-import {
-  C, serif, sans, useFonts, btn, withIcon, inputStyle, Field, TextField, TextAreaField, SelectField, BackBar, Modal, Tabs, genTrend, patients, statusColor, statusBg, statusLabel, initialMedications, initialAlerts, initialConsultations, aiSuggestions, aiRespond, doctorsRoster, departments, initialAppointments, genBeds, beds, bedStatusColor, equipment, equipStatusColor, equipStatusBg, initialInventory, invStatusColor, invStatusBg, invStatusLabel, invStatusOf, orders, orderStatusColor, orderStatusBg, orderStatusLabel, deliverySteps, orderStepIndex, ecgPath, Waveform, Sparkline, Badge, Avatar, IconBtn, CallOverlay, AppFooterBar
-} from '../components/Shared';
+const VideoConsultation = React.lazy(() => import("../components/video/VideoConsultation.jsx")
+  .then((module) => ({ default: module.VideoConsultation })));
 
-
-
-
-export function PrescriptionModal({ patientName, onClose }) {
-  const [sent, setSent] = useState(false);
-  const [form, setForm] = useState({ medicine: "", dose: "", freq: "Once daily", duration: "", notes: "" });
-  return (
-    <Modal title={sent ? "Prescription sent" : `E-prescribe \u00b7 ${patientName}`} onClose={onClose} width={440}>
-      {sent ? (
-        <div style={{ textAlign: "center", padding: "20px 0" }}>
-          <div style={{ width: 52, height: 52, borderRadius: "50%", background: C.tealPale, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" }}>
-            <CheckCircle2 size={24} color={C.tealDark} />
-          </div>
-          <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 6 }}>Sent to {patientName}</div>
-          <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 20 }}>The prescription is now visible in their medication schedule and available to the pharmacy.</div>
-          <button onClick={onClose} style={{ ...btn.primary, width: "100%" }}>Done</button>
-        </div>
-      ) : (
-        <>
-          <TextField label="Medicine name" placeholder="e.g. Amlodipine" value={form.medicine} onChange={(e) => setForm({ ...form, medicine: e.target.value })} />
-          <TextField label="Dosage" placeholder="e.g. 5mg" half value={form.dose} onChange={(e) => setForm({ ...form, dose: e.target.value })} />
-          <SelectField label="Frequency" half options={["Once daily", "Twice daily", "Three times daily", "As needed"]} value={form.freq} onChange={(e) => setForm({ ...form, freq: e.target.value })} />
-          <TextField label="Duration" placeholder="e.g. 14 days" value={form.duration} onChange={(e) => setForm({ ...form, duration: e.target.value })} />
-          <TextAreaField label="Notes for pharmacy" placeholder="Optional" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          <button onClick={() => form.medicine && setSent(true)} style={{ ...withIcon(btn.primary), width: "100%", justifyContent: "center", marginTop: 6 }}>
-            <FileText size={14} /> Send prescription
-          </button>
-        </>
-      )}
-    </Modal>
-  );
+function appointmentStatusStyle(status) {
+  if (status === "completed") return { bg: C.tealPale, fg: C.tealDark };
+  if (status === "cancelled") return { bg: C.signalPale, fg: C.signal };
+  return { bg: C.amberPale, fg: C.amber };
 }
 
-export function FullProfilePage({ patient, onBack }) {
-  return (
-    <div>
-      <BackBar title="Full patient profile" sub={patient.name} onBack={onBack} />
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
-        <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "20px 22px" }}>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 14 }}>Demographics</div>
-          {[["Date of birth", patient.dob], ["Gender", patient.gender], ["Blood group", patient.bloodGroup], ["Phone", patient.phone], ["Email", patient.email], ["Address", patient.address]].map(([l, v], i) => (
-            <div key={l} style={{ display: "flex", justifyContent: "space-between", padding: "8px 0", borderTop: i > 0 ? `1px solid ${C.line}` : "none", fontSize: 13 }}>
-              <span style={{ color: C.inkSoft }}>{l}</span><span style={{ fontWeight: 600, textAlign: "right", maxWidth: 220 }}>{v}</span>
-            </div>
-          ))}
-        </div>
-        <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "20px 22px" }}>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>Allergies</div>
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
-            {patient.allergies.map((a) => <Badge key={a} bg={C.signalPale} fg={C.signal}>{a}</Badge>)}
-          </div>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>Emergency contact</div>
-          <div style={{ fontSize: 13, color: C.inkSoft }}>{patient.emergency}</div>
-        </div>
-      </div>
-
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-        <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "20px 22px" }}>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 14 }}>Medical history</div>
-          {patient.history.map((h, i) => (
-            <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderTop: i > 0 ? `1px solid ${C.line}` : "none", fontSize: 13.5 }}>
-              <span>{h.c}</span><span style={{ color: C.inkSoft }}>{h.d}</span>
-            </div>
-          ))}
-        </div>
-        <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "20px 22px" }}>
-          <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 14 }}>Past prescriptions</div>
-          {patient.prescriptions.map((p, i) => (
-            <div key={i} style={{ padding: "9px 0", borderTop: i > 0 ? `1px solid ${C.line}` : "none" }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13.5 }}>
-                <span style={{ fontWeight: 600 }}>{p.medicine}</span><span style={{ color: C.inkSoft }}>{p.date}</span>
-              </div>
-              <div style={{ fontSize: 12, color: C.inkSoft }}>{p.doctor}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+function formatAppointmentDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Date unavailable"
+    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-export function DoctorDashboard({ onSignOut, user } = {}) {
-  const [selected, setSelected] = useState(patients[2]);
-  const [view, setView] = useState("summary");
-  const [callOpen, setCallOpen] = useState(false);
-  const [prescribeOpen, setPrescribeOpen] = useState(false);
-  const trend = useMemo(() => genTrend(selected.hr, 6, 20), [selected.id]);
+export function DoctorDashboard({ user } = {}) {
+  const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [actionSuccess, setActionSuccess] = useState("");
+  const [selectedId, setSelectedId] = useState(null);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [videoBusyId, setVideoBusyId] = useState(null);
+  const [videoError, setVideoError] = useState("");
+  const [videoNotice, setVideoNotice] = useState("");
+  const [videoSession, setVideoSession] = useState(null);
+  const videoRequestRef = useRef(null);
+  const videoActionLockRef = useRef(false);
+  const { statuses: videoStatuses, errors: videoStatusErrors, refresh: refreshVideoStatuses } = useVideoCallStatuses(appointments, videoBusyId);
 
-  function pick(p) {
-    setSelected(p);
-    setView("summary");
+  const loadAppointments = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const items = await fetchAppointments();
+      setAppointments(items);
+      setSelectedId((current) => items.some((item) => item.id === current) ? current : (items[0]?.id ?? null));
+    } catch (error) {
+      setLoadError(error.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadAppointments();
+  }, [loadAppointments, user?.id]);
+
+  useEffect(() => () => videoRequestRef.current?.abort(), []);
+
+  const orderedAppointments = useMemo(
+    () => [...appointments].sort((a, b) => new Date(a.appointmentDateTime) - new Date(b.appointmentDateTime)),
+    [appointments]
+  );
+  const selected = orderedAppointments.find((appointment) => appointment.id === selectedId) || orderedAppointments[0] || null;
+
+  async function completeAppointment(appointmentId) {
+    setUpdatingId(appointmentId);
+    setActionError("");
+    setActionSuccess("");
+    try {
+      await setAppointmentStatus(appointmentId, "completed");
+      setActionSuccess("Appointment marked completed.");
+      await loadAppointments();
+    } catch (error) {
+      setActionError(error.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  function appointmentVideoStatus(appointmentId) {
+    return videoStatuses[appointmentId] || "checking";
+  }
+
+  function videoStatusLabel(appointmentId) {
+    if (videoStatusErrors[appointmentId]) return "Status unavailable";
+    return ({
+      checking: "Checking consultation…",
+      not_started: "Not started",
+      creating: "Creating consultation…",
+      active: "Consultation active",
+      ending: "Ending consultation…",
+      ended: "Consultation ended",
+    })[appointmentVideoStatus(appointmentId)];
+  }
+
+  async function handleVideoAction(appointment) {
+    if (videoActionLockRef.current || videoBusyId !== null) return;
+    const status = appointmentVideoStatus(appointment.id);
+    if (!["not_started", "active"].includes(status)) return;
+
+    videoActionLockRef.current = true;
+    const controller = new AbortController();
+    videoRequestRef.current?.abort();
+    videoRequestRef.current = controller;
+    setVideoBusyId(appointment.id);
+    setVideoError("");
+    setVideoNotice("");
+    try {
+      if (status === "not_started") {
+        await startVideoCall(appointment.id, { signal: controller.signal });
+        await waitForVideoCallActive(appointment.id, { signal: controller.signal });
+      }
+      const credentials = await joinVideoCall(appointment.id, { signal: controller.signal });
+      setVideoSession({ credentials, appointment, viewerRole: "doctor" });
+    } catch (error) {
+      if (error.name !== "AbortError") setVideoError(error.message);
+    } finally {
+      if (videoRequestRef.current === controller) videoRequestRef.current = null;
+      videoActionLockRef.current = false;
+      setVideoBusyId(null);
+      refreshVideoStatuses();
+    }
+  }
+
+  async function retryVideoJoin() {
+    if (!videoSession || videoActionLockRef.current || videoBusyId !== null) return;
+    videoActionLockRef.current = true;
+    const current = videoSession;
+    setVideoBusyId(current.appointment.id);
+    setVideoError("");
+    try {
+      const credentials = await joinVideoCall(current.appointment.id);
+      setVideoSession({ ...current, credentials });
+      return true;
+    } catch (error) {
+      setVideoError(error.message);
+      return false;
+    } finally {
+      videoActionLockRef.current = false;
+      setVideoBusyId(null);
+      refreshVideoStatuses();
+    }
+  }
+
+  async function endConsultation() {
+    if (!videoSession || videoActionLockRef.current || videoBusyId !== null) return;
+    videoActionLockRef.current = true;
+    const current = videoSession;
+    setVideoBusyId(current.appointment.id);
+    setVideoError("");
+    try {
+      const result = await endVideoCall(current.appointment.id);
+      setVideoSession(null);
+      setVideoNotice(result.status === "ending"
+        ? "Consultation ended request accepted. Cleanup is still pending."
+        : "Consultation ended for both participants.");
+      refreshVideoStatuses();
+      await loadAppointments();
+    } catch (error) {
+      setVideoError(error.message);
+    } finally {
+      videoActionLockRef.current = false;
+      setVideoBusyId(null);
+    }
   }
 
   return (
     <div style={{ display: "flex", flexDirection: "column", background: C.paper, fontFamily: sans, color: C.ink }}>
-    <div style={{ display: "flex", minHeight: 680 }}>
-      {/* PATIENT QUEUE */}
-      <div style={{ width: 280, background: C.panel, borderRight: `1px solid ${C.line}`, padding: "22px 0" }}>
-        <div style={{ padding: "0 20px", marginBottom: 16 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: 18 }}>
-            <img src={logoImg} alt="HumaNex Logo" style={{ width: 28, height: 28, borderRadius: 7, objectFit: "cover" }} />
-            <span style={{ fontFamily: serif, fontSize: 17, fontWeight: 600 }}>HumaNex</span>
-          </div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: C.inkSoft, marginBottom: 4 }}>Patient queue</div>
-          <div style={{ fontSize: 12, color: C.inkSoft }}>5 patients &middot; 1 critical</div>
-        </div>
-        {patients.map((p) => (
-          <div key={p.id} onClick={() => pick(p)} style={{
-            display: "flex", alignItems: "center", gap: 11, padding: "11px 20px", cursor: "pointer",
-            background: selected.id === p.id ? C.paperDim : "transparent",
-            borderLeft: `3px solid ${selected.id === p.id ? C.teal : "transparent"}`,
-          }}>
-            <Avatar initials={p.initials} size={34} bg={statusBg[p.status]} fg={statusColor[p.status]} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: 13.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-              <div style={{ fontSize: 12, color: C.inkSoft }}>{p.condition}</div>
+      <div style={{ display: "flex", minHeight: 680 }}>
+        <aside style={{ width: 320, flexShrink: 0, background: C.panel, borderRight: `1px solid ${C.line}`, padding: "22px 0" }}>
+          <div style={{ padding: "0 20px", marginBottom: 16 }}>
+            <div style={{ fontFamily: serif, fontSize: 19, fontWeight: 600, marginBottom: 8 }}>Appointments</div>
+            <div style={{ fontSize: 12.5, color: C.inkSoft }}>
+              {loading ? "Loading assigned appointments…" : `${appointments.length} assigned appointment${appointments.length === 1 ? "" : "s"}`}
             </div>
-            <div style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor[p.status], flexShrink: 0 }} />
           </div>
-        ))}
-      </div>
 
-      {/* PATIENT DETAIL */}
-      <div style={{ flex: 1, padding: "26px 34px" }}>
-        {view === "full" ? (
-          <FullProfilePage patient={selected} onBack={() => setView("summary")} />
-        ) : (
-        <>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 24 }}>
-          <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
-            <Avatar initials={selected.initials} size={54} bg={statusBg[selected.status]} fg={statusColor[selected.status]} />
+          {loading && <div role="status" style={{ padding: "18px 20px", color: C.inkSoft, fontSize: 13 }}>Loading appointments…</div>}
+          {loadError && <div role="alert" style={{ padding: "12px 20px", color: C.signal, fontSize: 13 }}>
+            Could not load appointments: {loadError}
+            <button onClick={loadAppointments} style={{ ...btn.ghost, display: "block", padding: "6px 0" }}>Retry</button>
+          </div>}
+          {!loading && !loadError && appointments.length === 0 && <div style={{ padding: "18px 20px", color: C.inkSoft, fontSize: 13 }}>No appointments are assigned to your account.</div>}
+
+          {!loading && !loadError && orderedAppointments.map((appointment) => {
+            const active = selected?.id === appointment.id;
+            const badge = appointmentStatusStyle(appointment.status);
+            return (
+              <button key={appointment.id} onClick={() => setSelectedId(appointment.id)} style={{
+                width: "100%", display: "flex", alignItems: "center", gap: 11, textAlign: "left",
+                padding: "12px 20px", cursor: "pointer", background: active ? C.paperDim : "transparent",
+                border: "none", borderLeft: `3px solid ${active ? C.teal : "transparent"}`, color: C.ink,
+              }}>
+                <Avatar initials={appointment.patient.name.split(" ").map((part) => part[0]).slice(0, 2).join("")} size={36} />
+                <span style={{ flex: 1, minWidth: 0 }}>
+                  <span style={{ display: "block", fontSize: 13.5, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{appointment.patient.name}</span>
+                  <span style={{ display: "block", fontSize: 11.5, color: C.inkSoft, marginTop: 3 }}>{formatAppointmentDate(appointment.appointmentDateTime)}</span>
+                  {appointment.status === "booked" && <span style={{ display: "block", fontSize: 10.5, color: C.tealDark, marginTop: 3 }}>{videoStatusLabel(appointment.id)}</span>}
+                </span>
+                <Badge bg={badge.bg} fg={badge.fg}>{appointment.status}</Badge>
+              </button>
+            );
+          })}
+        </aside>
+
+        <main style={{ flex: 1, minWidth: 0, padding: "26px 34px" }}>
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, marginBottom: 24 }}>
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <span style={{ fontFamily: serif, fontSize: 23, fontWeight: 600 }}>{selected.name}</span>
-                <Badge bg={statusBg[selected.status]} fg={statusColor[selected.status]}>{statusLabel[selected.status]}</Badge>
-              </div>
-              <div style={{ fontSize: 13.5, color: C.inkSoft, marginTop: 3 }}>{selected.age} years &middot; {selected.condition}</div>
+              <div style={{ fontFamily: serif, fontSize: 24, fontWeight: 600 }}>Doctor dashboard</div>
+              <div style={{ fontSize: 13, color: C.inkSoft, marginTop: 4 }}>Appointment and patient information from your assigned bookings</div>
             </div>
-          </div>
-          <div style={{ display: "flex", gap: 10 }}>
-            <button onClick={() => setView("full")} style={withIcon(btn.outline)}>
-              <Eye size={14} /> View full profile
-            </button>
-            <button onClick={() => setCallOpen(true)} style={withIcon(btn.outline)}>
-              <Video size={14} /> Start consult
-            </button>
-            <button onClick={() => setPrescribeOpen(true)} style={withIcon(btn.primary)}>
-              <FileText size={14} /> E-prescribe
-            </button>
-          </div>
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 14, marginBottom: 20 }}>
-          {[
-            [Heart, "Heart rate", selected.hr, "bpm"],
-            [Droplet, "SpO2", selected.spo2, "%"],
-            [Activity, "Blood pressure", selected.bp, "mmHg"],
-            [Thermometer, "Temperature", selected.temp, "\u00b0F"],
-          ].map(([Icon, l, v, u], i) => (
-            <div key={i} style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "15px 17px" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 7, marginBottom: 8 }}>
-                <Icon size={14} color={C.inkSoft} strokeWidth={1.8} />
-                <span style={{ fontSize: 12.5, color: C.inkSoft }}>{l}</span>
-              </div>
-              <div style={{ fontFamily: serif, fontSize: 22, fontWeight: 600 }}>{v}<span style={{ fontSize: 12, fontWeight: 400, color: C.inkSoft, fontFamily: sans, marginLeft: 3 }}>{u}</span></div>
-            </div>
-          ))}
-        </div>
-
-        <div style={{ display: "grid", gridTemplateColumns: "1.4fr 1fr", gap: 16 }}>
-          <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "20px 22px" }}>
-            <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>Heart rate trend, last 20 readings</div>
-            <div style={{ height: 190 }}>
-              <ResponsiveContainer>
-                <LineChart data={trend}>
-                  <XAxis dataKey="day" tick={{ fontSize: 11, fill: C.inkSoft }} axisLine={{ stroke: C.line }} tickLine={false} />
-                  <YAxis hide domain={["dataMin - 5", "dataMax + 5"]} />
-                  <Tooltip contentStyle={{ fontFamily: sans, fontSize: 12.5, border: `1px solid ${C.line}`, borderRadius: 8 }} />
-                  <Line type="monotone" dataKey="value" stroke={statusColor[selected.status]} strokeWidth={2} dot={{ r: 2.5 }} />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div style={{ borderTop: `1px solid ${C.line}`, marginTop: 16, paddingTop: 16 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 10 }}>
-                <Sparkles size={14} color={C.tealDark} />
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>AI summary</span>
-              </div>
-              <p style={{ fontSize: 13.5, color: C.inkSoft, lineHeight: 1.6, margin: 0 }}>
-                {selected.status === "critical"
-                  ? "SpO2 crossed the low threshold twice overnight, alongside an elevated heart rate. Recommend a same-day review."
-                  : selected.status === "attention"
-                  ? "Blood pressure has trended upward over the past week, with three readings above the configured limit."
-                  : "All monitored vitals have remained within normal range for the past two weeks."}
-              </p>
-            </div>
+            <button onClick={loadAppointments} disabled={loading} style={withIcon(btn.outline)}><RefreshCw size={14} /> Refresh</button>
           </div>
 
-          <div>
-            <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "18px 20px", marginBottom: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>Current medication</div>
-              {initialMedications.map((m, i) => (
-                <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "9px 0", borderTop: i > 0 ? `1px solid ${C.line}` : "none", fontSize: 13.5 }}>
-                  <span>{m.name} &middot; {m.dose}</span>
-                  <span style={{ color: C.inkSoft }}>{m.time}</span>
+          {actionError && <div role="alert" style={{ color: C.signal, fontSize: 13, marginBottom: 16 }}>Could not update appointment: {actionError}</div>}
+          {actionSuccess && <div role="status" style={{ color: C.tealDark, fontSize: 13, marginBottom: 16 }}>{actionSuccess}</div>}
+          {videoError && <div role="alert" style={{ color: C.signal, fontSize: 13, marginBottom: 16 }}>Video consultation: {videoError}</div>}
+          {videoNotice && <div role="status" style={{ color: C.tealDark, fontSize: 13, marginBottom: 16 }}>{videoNotice}</div>}
+          {selected?.status === "booked" && videoStatusErrors[selected.id] && <div role="alert" style={{ color: C.signal, fontSize: 13, marginBottom: 16 }}>
+            Could not check consultation status: {videoStatusErrors[selected.id]} <button onClick={refreshVideoStatuses} style={{ ...btn.ghost, padding: 4 }}>Retry</button>
+          </div>}
+
+          {selected && !loadError && (
+            <section style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "22px 24px", maxWidth: 760 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 22 }}>
+                <Avatar initials={selected.patient.name.split(" ").map((part) => part[0]).slice(0, 2).join("")} size={52} />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontFamily: serif, fontSize: 21, fontWeight: 600 }}>{selected.patient.name}</div>
+                  <div style={{ color: C.inkSoft, fontSize: 12.5, marginTop: 3 }}>Patient account ID: {selected.patient.id}</div>
                 </div>
-              ))}
-            </div>
-            <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: "18px 20px" }}>
-              <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>Recent alerts</div>
-              {initialAlerts.slice(0, 2).map((a, i) => (
-                <div key={i} style={{ borderLeft: `3px solid ${a.level === "critical" ? C.signal : C.teal}`, padding: "4px 0 4px 10px", marginBottom: i < 1 ? 10 : 0 }}>
-                  <div style={{ fontSize: 12.5, fontWeight: 600, color: a.level === "critical" ? C.signal : C.tealDark, marginBottom: 2 }}>{a.time}</div>
-                  <div style={{ fontSize: 12.5, color: C.inkSoft, lineHeight: 1.5 }}>{a.text}</div>
+                {(() => { const badge = appointmentStatusStyle(selected.status); return <Badge bg={badge.bg} fg={badge.fg}>{selected.status}</Badge>; })()}
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 18 }}>
+                <div style={{ background: C.paperDim, borderRadius: 9, padding: "13px 15px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, color: C.inkSoft, fontSize: 12, marginBottom: 6 }}><CalendarDays size={14} /> Appointment time</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>{formatAppointmentDate(selected.appointmentDateTime)}</div>
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-        </>
-        )}
+                <div style={{ background: C.paperDim, borderRadius: 9, padding: "13px 15px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 7, color: C.inkSoft, fontSize: 12, marginBottom: 6 }}><Clock size={14} /> Appointment ID</div>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>#{selected.id}</div>
+                </div>
+              </div>
+
+              <div style={{ fontSize: 13, color: C.inkSoft, marginBottom: 20 }}>
+                <strong style={{ color: C.ink }}>Reason:</strong> {selected.reason || "No reason provided"}
+              </div>
+              <div style={{ borderTop: `1px solid ${C.line}`, paddingTop: 14, fontSize: 12.5, color: C.inkSoft, marginBottom: 18 }}>
+                This view contains appointment information only. Clinical history and vitals are not included in the appointment API.
+              </div>
+              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                {selected.status === "booked" && <button onClick={() => completeAppointment(selected.id)} disabled={updatingId === selected.id} style={{ ...withIcon(btn.primary), opacity: updatingId === selected.id ? 0.65 : 1 }}>
+                  <CheckCircle2 size={15} /> {updatingId === selected.id ? "Updating…" : "Mark completed"}
+                </button>}
+                {selected.status === "booked" && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    {appointmentVideoStatus(selected.id) === "not_started" && <button
+                      onClick={() => handleVideoAction(selected)}
+                      disabled={videoBusyId !== null}
+                      style={withIcon(btn.primary)}
+                    ><Video size={15} /> {videoBusyId === selected.id ? "Preparing consultation…" : "Start consultation"}</button>}
+                    {appointmentVideoStatus(selected.id) === "active" && <button
+                      onClick={() => handleVideoAction(selected)}
+                      disabled={videoBusyId !== null}
+                      style={withIcon(btn.primary)}
+                    ><Video size={15} /> {videoBusyId === selected.id ? "Joining…" : "Join consultation"}</button>}
+                    {["checking", "creating", "ending", "ended"].includes(appointmentVideoStatus(selected.id)) && (
+                      <span role="status" style={{ color: C.inkSoft, fontSize: 13 }}>{videoStatusLabel(selected.id)}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {!loading && !loadError && appointments.length === 0 && <div style={{ background: C.panel, border: `1px solid ${C.line}`, borderRadius: 12, padding: 22, color: C.inkSoft, fontSize: 13.5 }}>When an appointment is booked with you, it will appear here.</div>}
+        </main>
       </div>
-    </div>
-    <AppFooterBar />
-    {callOpen && <CallOverlay name={selected.name} sub={selected.condition} onClose={() => setCallOpen(false)} />}
-    {prescribeOpen && <PrescriptionModal patientName={selected.name} onClose={() => setPrescribeOpen(false)} />}
+      <AppFooterBar />
+      {videoSession && <React.Suspense fallback={<div role="status">Loading secure video controls…</div>}><VideoConsultation
+        credentials={videoSession.credentials}
+        appointment={videoSession.appointment}
+        viewerRole="doctor"
+        onClose={() => {
+          setVideoSession(null);
+          setVideoError("");
+          refreshVideoStatuses();
+        }}
+        onEnd={endConsultation}
+        onRetry={retryVideoJoin}
+      /></React.Suspense>}
     </div>
   );
 }
-

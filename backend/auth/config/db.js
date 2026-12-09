@@ -44,11 +44,12 @@ export const pool = process.env.MYSQL_URL || process.env.DATABASE_URL
 
 /**
  * Initializes the database schema.
- * Automatically creates the users table if it does not already exist.
+ * Creates required tables if they do not already exist.
  */
 export async function initDB() {
+  let connection;
   try {
-    const connection = await pool.getConnection();
+    connection = await pool.getConnection();
     console.log(" Connected to MySQL database successfully.");
 
     const createUsersTableQuery = `
@@ -66,11 +67,35 @@ export async function initDB() {
 
     await connection.query(createUsersTableQuery);
     console.log(" Users table is verified and ready.");
-    connection.release();
+
+    const createAppointmentsTableQuery = `
+      CREATE TABLE IF NOT EXISTS appointments (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        patient_user_id INT NOT NULL,
+        doctor_user_id INT NOT NULL,
+        appointment_datetime DATETIME NOT NULL,
+        status ENUM('booked', 'cancelled', 'completed') NOT NULL DEFAULT 'booked',
+        reason TEXT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        CONSTRAINT fk_appointments_patient
+          FOREIGN KEY (patient_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+        CONSTRAINT fk_appointments_doctor
+          FOREIGN KEY (doctor_user_id) REFERENCES users(id) ON DELETE RESTRICT,
+        INDEX idx_appointments_patient_datetime (patient_user_id, appointment_datetime),
+        INDEX idx_appointments_doctor_datetime (doctor_user_id, appointment_datetime),
+        INDEX idx_appointments_status (status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `;
+
+    await connection.query(createAppointmentsTableQuery);
+    console.log(" Appointments table is verified and ready.");
     return true;
   } catch (error) {
     console.error(" MySQL connection/initialization warning:", error.message);
     console.log("â„¹ï¸  If you are deploying MySQL in the cloud, configure your credentials in backend/.env");
     return false;
+  } finally {
+    connection?.release();
   }
 }

@@ -24,8 +24,11 @@ export default function HumaNexPrototype() {
 
   // Check and restore user session on mount
   useEffect(() => {
+    let active = true;
+    const token = authStorage.getToken();
     async function verifySession() {
-      const activeUser = await fetchCurrentUser();
+      const activeUser = await fetchCurrentUser(token);
+      if (!active || authStorage.getToken() !== token) return;
       if (activeUser) {
         setUser(activeUser);
       } else if (!authStorage.getToken()) {
@@ -33,6 +36,74 @@ export default function HumaNexPrototype() {
       }
     }
     verifySession();
+    return () => { active = false; };
+  }, []);
+
+  // The storage event fires in other tabs, not in the tab that changed storage.
+  // Same-tab login/logout continues to update state through the handlers below.
+  useEffect(() => {
+    const tokenKey = "humanex_token";
+    const userKey = "humanex_user";
+    const protectedViews = new Set(["patient", "doctor", "hospital"]);
+    let syncTimer;
+    let syncVersion = 0;
+
+    async function synchronizeSession(version) {
+      const token = authStorage.getToken();
+      if (!token) {
+        authStorage.clear();
+        setUser(null);
+        setView((currentView) => protectedViews.has(currentView) ? "landing" : currentView);
+        return;
+      }
+
+      const activeUser = await fetchCurrentUser(token);
+      if (version !== syncVersion) return;
+      if (authStorage.getToken() !== token) {
+        scheduleSynchronization();
+        return;
+      }
+
+      if (activeUser) {
+        setUser(activeUser);
+        const roleView = activeUser.role === "hospital" ? "hospital" : activeUser.role;
+        setView((currentView) => protectedViews.has(currentView) && currentView !== roleView ? roleView : currentView);
+      } else if (!authStorage.getToken()) {
+        setUser(null);
+        setView((currentView) => protectedViews.has(currentView) ? "landing" : currentView);
+      }
+    }
+
+    function scheduleSynchronization() {
+      window.clearTimeout(syncTimer);
+      const version = ++syncVersion;
+      syncTimer = window.setTimeout(() => synchronizeSession(version), 25);
+    }
+
+    function handleStorageChange(event) {
+      if (event.storageArea !== window.localStorage) return;
+      if (event.key !== null && event.key !== tokenKey && event.key !== userKey) return;
+
+      // Invalidate any in-flight /me response before starting validation for the latest pair.
+      syncVersion += 1;
+      window.clearTimeout(syncTimer);
+      if (event.key === tokenKey && event.oldValue !== event.newValue) {
+        setUser(null);
+        setView((currentView) => protectedViews.has(currentView) ? "landing" : currentView);
+      }
+      if (event.key === null || (event.key === tokenKey && event.newValue === null)) {
+        setUser(null);
+        setView((currentView) => protectedViews.has(currentView) ? "landing" : currentView);
+      }
+      scheduleSynchronization();
+    }
+
+    window.addEventListener("storage", handleStorageChange);
+    return () => {
+      window.removeEventListener("storage", handleStorageChange);
+      window.clearTimeout(syncTimer);
+      syncVersion += 1;
+    };
   }, []);
 
   function openAuth(role, mode) {
